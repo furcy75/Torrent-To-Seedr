@@ -63,4 +63,29 @@ void main() {
     );
     expect(await draftService.checkForUpdate(currentVersion: '1.0.0'), isNull);
   });
+
+  test('UpdateService rejects untrusted release/asset URLs and traversal tags', () {
+    expect(
+      UpdateService.isTrustedGitHubUrl(
+        'https://github.com/furcy75/Torrent-To-Seedr/releases/download/v2.10.1/app.exe',
+        isAsset: true,
+      ),
+      isTrue,
+    );
+    expect(
+      UpdateService.isTrustedGitHubUrl(
+        'https://github.com/furcy75/Torrent-To-Seedr/releases/download/../../evil/repo/app.exe',
+        isAsset: true,
+      ),
+      isFalse,
+    );
+    expect(
+      UpdateService.isTrustedGitHubUrl('file:///C:/Windows/System32/calc.exe', isAsset: false),
+      isFalse,
+    );
+    expect(
+      UpdateService.isTrustedGitHubUrl('http://github.com/furcy75/Torrent-To-Seedr/releases/latest', isAsset: false),
+      isFalse,
+    );
+  });
 }

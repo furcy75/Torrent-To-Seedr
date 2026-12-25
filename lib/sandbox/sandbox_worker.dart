@@ -167,6 +167,12 @@ class SandboxWorker {
       if ((bytes[0] & 0xFE) == 0xFC) return true;
       // Link-local fe80::/10
       if (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80) return true;
+      // Deprecated site-local fec0::/10
+      if (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0xC0) return true;
+      // Teredo 2001::/32
+      if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00 && bytes[3] == 0x00) {
+        return true;
+      }
       // 6to4 2002::/16 and NAT64 64:ff9b::/96 can tunnel to private IPv4
       if (bytes[0] == 0x20 && bytes[1] == 0x02) return true;
       if (bytes[0] == 0x00 &&
@@ -175,11 +181,11 @@ class SandboxWorker {
           bytes[3] == 0x9B) {
         return true;
       }
-      // IPv4-mapped ::ffff:0:0/96
-      final isV4Mapped = bytes.sublist(0, 10).every((b) => b == 0) &&
-          bytes[10] == 0xFF &&
-          bytes[11] == 0xFF;
-      if (isV4Mapped) {
+      // IPv4-compatible ::/96 (deprecated) and IPv4-mapped ::ffff:0:0/96
+      final first10Zero = bytes.sublist(0, 10).every((b) => b == 0);
+      final isV4Compat = first10Zero && bytes[10] == 0 && bytes[11] == 0;
+      final isV4Mapped = first10Zero && bytes[10] == 0xFF && bytes[11] == 0xFF;
+      if (isV4Compat || isV4Mapped) {
         final v4 = InternetAddress.fromRawAddress(
           Uint8List.fromList(bytes.sublist(12, 16)),
           type: InternetAddressType.IPv4,
@@ -321,32 +327,36 @@ class SandboxWorker {
         if (remoteAddr != null &&
             !allowedLocalHosts.contains(hostLower) &&
             isRestrictedIp(remoteAddr)) {
-          await response.drain<void>();
+          await response.drain<void>().timeout(remainingTimeout()).catchError((_) {});
           return (null, 'Rebond DNS bloqué vers une adresse IP privée ou locale.');
         }
 
         if (response.statusCode >= 300 &&
             response.statusCode < 400 &&
             response.headers.value(HttpHeaders.locationHeader) != null) {
-          await response.drain<void>();
           final loc = response.headers.value(HttpHeaders.locationHeader)!;
-          currentUrl = uri.resolve(loc).toString();
+          final nextUri = uri.resolve(loc);
+          await response.drain<void>().timeout(remainingTimeout()).catchError((_) {});
+          if (uri.scheme == 'https' && nextUri.scheme != 'https') {
+            return (null, 'Rétrogradation HTTPS → HTTP bloquée lors de la redirection.');
+          }
+          currentUrl = nextUri.toString();
           continue;
         }
 
         if (response.statusCode != 200) {
-          await response.drain<void>();
+          await response.drain<void>().timeout(remainingTimeout()).catchError((_) {});
           return (null, 'Serveur distant a répondu HTTP ${response.statusCode}');
         }
 
         if (response.contentLength > Bencode.maxPayloadBytes) {
-          await response.drain<void>();
+          await response.drain<void>().timeout(remainingTimeout()).catchError((_) {});
           return (null, 'Fichier trop volumineux (> 2 Mo) pour un .torrent — bloqué.');
         }
 
         final contentType = (response.headers.contentType?.mimeType ?? '').toLowerCase();
         if (contentType.contains('text/html') || contentType.contains('xhtml')) {
-          await response.drain<void>();
+          await response.drain<void>().timeout(remainingTimeout()).catchError((_) {});
           return (
             null,
             'Le serveur a renvoyé une page HTML au lieu d\'un fichier .torrent (bloqué).',

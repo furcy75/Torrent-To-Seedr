@@ -512,8 +512,15 @@ class AllocineService {
     String pageUrl,
   ) async {
     try {
+      final uri = Uri.tryParse(pageUrl);
+      if (uri == null ||
+          uri.scheme != 'https' ||
+          (uri.host.toLowerCase() != 'www.allocine.fr' &&
+              !uri.host.toLowerCase().endsWith('.allocine.fr'))) {
+        return (null, null, null);
+      }
       final resp =
-          await client.get(Uri.parse(pageUrl), headers: _allocineHeaders).timeout(_timeout);
+          await client.get(uri, headers: _allocineHeaders).timeout(_timeout);
       if (resp.statusCode != 200) return (null, null, null);
 
       final doc = html_parser.parse(resp.body);

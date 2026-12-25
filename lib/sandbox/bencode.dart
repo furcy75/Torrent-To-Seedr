@@ -212,10 +212,10 @@ class _BencodeDecoder {
       throw BencodeException('Longueur de chaîne négative ou invalide : "$lenStr"');
     }
     final start = colon + 1;
-    final end = start + len;
-    if (end > data.length) {
+    if (len > data.length - start) {
       throw BencodeException('Longueur de chaîne dépasse la fin du fichier');
     }
+    final end = start + len;
     pos = end;
     return Uint8List.fromList(Uint8List.sublistView(data, start, end));
   }

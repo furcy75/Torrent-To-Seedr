@@ -54,14 +54,41 @@ class UpdateException implements Exception {
 ///   by GitHub before it is ever executed.
 /// - Download size is capped.
 class UpdateService {
-  UpdateService({http.Client? client}) : _client = client ?? http.Client();
+  UpdateService({http.Client? client})
+      : _client = client ?? http.Client(),
+        _ownsClient = client == null;
 
   static const String repo = 'furcy75/Torrent-To-Seedr';
-  static const String _assetPrefix = 'https://github.com/$repo/releases/download/';
   static const int _maxDownloadBytes = 300 * 1024 * 1024;
+  static const int _maxRedirects = 5;
   static const Duration _timeout = Duration(seconds: 15);
+  static const Set<String> _allowedDownloadHosts = {
+    'github.com',
+    'objects.githubusercontent.com',
+    'release-assets.githubusercontent.com',
+    'codeload.github.com',
+  };
 
   final http.Client _client;
+  final bool _ownsClient;
+
+  void close() {
+    if (_ownsClient) {
+      _client.close();
+    }
+  }
+
+  /// Validates that [raw] is an HTTPS GitHub URL belonging strictly to [repo]
+  /// with no path traversal segments.
+  static bool isTrustedGitHubUrl(String raw, {required bool isAsset}) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null || uri.scheme != 'https' || uri.host.toLowerCase() != 'github.com') {
+      return false;
+    }
+    if (uri.pathSegments.any((s) => s == '..' || s == '.')) return false;
+    final prefix = isAsset ? '/$repo/releases/download/' : '/$repo/releases/';
+    return uri.path.startsWith(prefix);
+  }
 
   /// Returns >0 if [a] is newer than [b], 0 if equal, <0 if older.
   static int compareVersions(String a, String b) {
@@ -128,7 +155,10 @@ class UpdateService {
     final tag = (data['tag_name'] ?? '').toString();
     if (tag.isEmpty || compareVersions(tag, currentVersion) <= 0) return null;
 
-    final releaseUrl = (data['html_url'] ?? 'https://github.com/$repo/releases/latest').toString();
+    final rawReleaseUrl = (data['html_url'] ?? '').toString();
+    final releaseUrl = isTrustedGitHubUrl(rawReleaseUrl, isAsset: false)
+        ? rawReleaseUrl
+        : 'https://github.com/$repo/releases/latest';
     final wanted = preferredAssetName();
     String? assetUrl;
     String? sha;
@@ -137,7 +167,7 @@ class UpdateService {
       for (final a in (data['assets'] as List).whereType<Map<String, dynamic>>()) {
         if (a['name'] != wanted) continue;
         final url = (a['browser_download_url'] ?? '').toString();
-        if (!url.startsWith(_assetPrefix)) break; // only official assets
+        if (!isTrustedGitHubUrl(url, isAsset: true)) break; // only official assets
         assetUrl = url;
         size = (a['size'] as num?)?.toInt() ?? 0;
         final digest = (a['digest'] ?? '').toString().toLowerCase();
@@ -148,9 +178,12 @@ class UpdateService {
       }
     }
 
+    final cleanVersion = tag
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .replaceAll(RegExp(r'[^0-9A-Za-z._+-]'), '_');
     final notes = (data['body'] ?? '').toString().trim();
     return AppUpdateInfo(
-      latestVersion: tag.replaceFirst(RegExp(r'^[vV]'), ''),
+      latestVersion: cleanVersion,
       releaseUrl: releaseUrl,
       assetName: assetUrl != null ? wanted : null,
       assetUrl: assetUrl,
@@ -170,7 +203,13 @@ class UpdateService {
     void Function(double progress)? onProgress,
   }) async {
     if (!info.canAutoInstall) {
-      final target = Uri.parse(info.assetUrl ?? info.releaseUrl);
+      final rawTarget = (info.assetUrl != null &&
+              isTrustedGitHubUrl(info.assetUrl!, isAsset: true))
+          ? info.assetUrl!
+          : (isTrustedGitHubUrl(info.releaseUrl, isAsset: false)
+              ? info.releaseUrl
+              : 'https://github.com/$repo/releases/latest');
+      final target = Uri.parse(rawTarget);
       final ok = await launchUrl(target, mode: LaunchMode.externalApplication);
       if (!ok) throw UpdateException('Unable to open ${target.toString()}');
       return false;
@@ -190,25 +229,54 @@ class UpdateService {
     AppUpdateInfo info, {
     void Function(double progress)? onProgress,
   }) async {
-    final url = info.assetUrl!;
-    if (!url.startsWith(_assetPrefix)) {
+    final url = info.assetUrl ?? '';
+    if (!isTrustedGitHubUrl(url, isAsset: true)) {
       throw UpdateException('Untrusted update URL');
     }
-    final req = http.Request('GET', Uri.parse(url))
-      ..headers['User-Agent'] = 'TorrentToSeedr-Updater';
-    final resp = await _client.send(req).timeout(_timeout);
+    final expectedSha = (info.sha256 ?? '').toLowerCase();
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(expectedSha)) {
+      throw UpdateException('Missing or invalid SHA-256 digest');
+    }
+
+    // Manually follow up to 5 HTTPS redirects strictly within GitHub's official hosts.
+    var currentUri = Uri.parse(url);
+    http.StreamedResponse? resp;
+    for (var hop = 0; hop <= _maxRedirects; hop++) {
+      if (currentUri.scheme != 'https' ||
+          !_allowedDownloadHosts.contains(currentUri.host.toLowerCase())) {
+        throw UpdateException('Blocked redirect to untrusted host');
+      }
+      final req = http.Request('GET', currentUri)
+        ..followRedirects = false
+        ..headers['User-Agent'] = 'TorrentToSeedr-Updater';
+      final candidate = await _client.send(req).timeout(_timeout);
+      if (candidate.statusCode >= 300 &&
+          candidate.statusCode < 400 &&
+          candidate.headers['location'] != null) {
+        await candidate.stream.drain<void>().timeout(_timeout).catchError((_) {});
+        currentUri = currentUri.resolve(candidate.headers['location']!);
+        continue;
+      }
+      resp = candidate;
+      break;
+    }
+
+    if (resp == null) {
+      throw UpdateException('Too many HTTP redirects');
+    }
     if (resp.statusCode != 200) {
+      await resp.stream.drain<void>().timeout(_timeout).catchError((_) {});
       throw UpdateException('Download HTTP ${resp.statusCode}');
     }
     final expected = info.sizeBytes > 0 ? info.sizeBytes : (resp.contentLength ?? 0);
     if (expected > _maxDownloadBytes) {
+      await resp.stream.drain<void>().timeout(_timeout).catchError((_) {});
       throw UpdateException('Update file too large');
     }
 
     final tmpDir = await Directory.systemTemp.createTemp('torrenttoseedr_update_');
-    final file = File(
-      '${tmpDir.path}${Platform.pathSeparator}TorrentToSeedr-Setup-${info.latestVersion}.exe',
-    );
+    // Fixed filename inside tmpDir prevents any path traversal via tag_name.
+    final file = File('${tmpDir.path}${Platform.pathSeparator}setup.exe');
     final sink = file.openWrite();
     final digestSink = _DigestSink();
     final hasher = sha256.startChunkedConversion(digestSink);
@@ -223,13 +291,19 @@ class UpdateService {
         sink.add(chunk);
         if (expected > 0) onProgress?.call((received / expected).clamp(0.0, 1.0));
       }
-    } finally {
+    } catch (_) {
       hasher.close();
       await sink.close();
+      try {
+        await tmpDir.delete(recursive: true);
+      } catch (_) {}
+      rethrow;
     }
+    hasher.close();
+    await sink.close();
 
     final actual = digestSink.value?.toString().toLowerCase();
-    if (actual == null || actual != info.sha256) {
+    if (actual == null || actual != expectedSha) {
       try {
         await tmpDir.delete(recursive: true);
       } catch (_) {}

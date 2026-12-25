@@ -141,18 +141,30 @@ class NfoService {
       final meta = data['metadata'] as Map<String, dynamic>? ?? {};
       final files = (data['files'] as List? ?? []).whereType<Map<String, dynamic>>().toList();
 
-      // If an actual `.nfo` file exists in the item, fetch its raw text
+      // If an actual `.nfo` file exists in the item, stream up to 512 KiB max
       String? rawNfoFileText;
       for (final f in files) {
         final name = (f['name'] ?? '').toString();
         if (name.toLowerCase().endsWith('.nfo') && !name.contains('..')) {
           final encodedPath = name.split('/').map(Uri.encodeComponent).join('/');
           final nfoUri = Uri.https('archive.org', '/download/$safeId/$encodedPath');
-          final nfoResp = await http.get(nfoUri, headers: _headers).timeout(_timeout);
-          if (nfoResp.statusCode == 200 &&
-              nfoResp.body.isNotEmpty &&
-              nfoResp.bodyBytes.length <= 512 * 1024) {
-            rawNfoFileText = nfoResp.body;
+          final client = http.Client();
+          try {
+            final req = http.Request('GET', nfoUri)..headers.addAll(_headers);
+            final streamed = await client.send(req).timeout(_timeout);
+            if (streamed.statusCode == 200 &&
+                (streamed.contentLength ?? 0) <= 512 * 1024) {
+              final chunks = <int>[];
+              await for (final c in streamed.stream.timeout(_timeout)) {
+                chunks.addAll(c);
+                if (chunks.length > 512 * 1024) break;
+              }
+              if (chunks.isNotEmpty && chunks.length <= 512 * 1024) {
+                rawNfoFileText = utf8.decode(chunks, allowMalformed: true);
+              }
+            }
+          } finally {
+            client.close();
           }
           break;
         }

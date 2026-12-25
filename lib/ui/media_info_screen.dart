@@ -302,13 +302,15 @@ class _MediaInfoScreenState extends State<MediaInfoScreen> {
   }
 
   Widget _buildPoster(String? url, {double width = 64, double height = 96}) {
-    if (url != null && url.isNotEmpty) {
+    final uri = url != null ? Uri.tryParse(url) : null;
+    if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.network(
-          url,
+          url!,
           width: width,
           height: height,
+          cacheWidth: 200,
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => _posterFallback(width, height),
         ),

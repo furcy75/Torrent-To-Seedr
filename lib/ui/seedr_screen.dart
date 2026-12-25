@@ -412,8 +412,7 @@ class _SeedrScreenState extends State<SeedrScreen> {
     final l10n = AppL10n.of(context);
     final uri = Uri.tryParse(rawUrl);
     if (uri == null) return;
-    final scheme = uri.scheme.toLowerCase();
-    if ((scheme != 'https' && scheme != 'http') || uri.host.isEmpty) {
+    if (uri.scheme.toLowerCase() != 'https' || uri.host.isEmpty) {
       return;
     }
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);

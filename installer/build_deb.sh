@@ -2,6 +2,10 @@
 set -euo pipefail
 
 VERSION="${1:-2.10.1}"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([~+-][0-9A-Za-z.+~-]+)?$ ]]; then
+  echo "Invalid VERSION format: $VERSION" >&2
+  exit 1
+fi
 BUNDLE_DIR="build/linux/x64/release/bundle"
 PKG_DIR="build/deb/torrent-seeder_${VERSION}_amd64"
 

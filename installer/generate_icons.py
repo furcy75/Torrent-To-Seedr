@@ -144,6 +144,12 @@ def generate_android() -> None:
                 'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"',
                 1,
             )
+        if "android:allowBackup" not in text:
+            text = text.replace(
+                "<application",
+                '<application\n        android:allowBackup="false"\n        android:usesCleartextTraffic="false"',
+                1,
+            )
         if 'android:scheme="vlc"' not in text and "<queries>" in text:
             text = text.replace(
                 "<queries>",

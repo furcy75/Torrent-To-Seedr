@@ -8,7 +8,14 @@
 
 *100 % autónomo en Android, Windows y Linux — Sin servidor, sin publicidad, sin navegadores peligrosos, interfaz en 30 idiomas.*
 
-[🇬🇧 English](README.md) | [🇫🇷 Français](README.fr.md) | **🇪🇸 Español** | [🇩🇪 Deutsch](README.de.md) | [🇳🇱 Nederlands](README.nl.md) | [🇮🇹 Italiano](README.it.md)
+<p>
+  <a href="README.md"><img src="docs/flags/gb.svg" alt="EN" width="18" align="absmiddle" /> English</a> |
+  <a href="README.fr.md"><img src="docs/flags/fr.svg" alt="FR" width="18" align="absmiddle" /> Français</a> |
+  <strong><img src="docs/flags/es.svg" alt="ES" width="18" align="absmiddle" /> Español</strong> |
+  <a href="README.de.md"><img src="docs/flags/de.svg" alt="DE" width="18" align="absmiddle" /> Deutsch</a> |
+  <a href="README.nl.md"><img src="docs/flags/nl.svg" alt="NL" width="18" align="absmiddle" /> Nederlands</a> |
+  <a href="README.it.md"><img src="docs/flags/it.svg" alt="IT" width="18" align="absmiddle" /> Italiano</a>
+</p>
 
 [![Build & Release](https://github.com/furcy75/Torrent-To-Seedr/actions/workflows/build-release.yml/badge.svg)](https://github.com/furcy75/Torrent-To-Seedr/actions/workflows/build-release.yml)
 [![Latest Release](https://img.shields.io/github/v/release/furcy75/Torrent-To-Seedr?color=22c55e&label=Versi%C3%B3n)](https://github.com/furcy75/Torrent-To-Seedr/releases/latest)

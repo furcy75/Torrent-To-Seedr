@@ -155,4 +155,25 @@ void main() {
       expect(res.report.safeToDownload, isFalse, reason: 'Should block $name');
     }
   });
+
+  test('Blocks ambiguous files+length differential and dangerous root info.name', () {
+    final ambiguous = Bencode.encode({
+      'announce': Uint8List.fromList(utf8.encode('https://tracker.opentrackr.org/announce')),
+      'info': {
+        'name': Uint8List.fromList(utf8.encode('Evil.app')),
+        'length': 1024,
+        'files': [
+          {
+            'length': 1024,
+            'path': [Uint8List.fromList(utf8.encode('legit.mkv'))],
+          },
+        ],
+        'piece length': 262144,
+        'pieces': Uint8List.fromList(List<int>.filled(20, 0x11)),
+      },
+    });
+    final res = TorrentSanitizer.inspectAndSanitize(ambiguous);
+    expect(res.report.safeToDownload, isFalse);
+    expect(res.sanitizedBytes, isNull);
+  });
 }

@@ -1342,6 +1342,7 @@ class _SearchScreenState extends State<SearchScreen> {
             borderRadius: BorderRadius.circular(10),
             child: Image.network(
               imageUrl,
+              cacheWidth: 720,
               fit: BoxFit.contain,
               errorBuilder: (_, __, ___) => const SizedBox(
                 height: 160,
@@ -1362,11 +1363,20 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  static bool _isSafeImageUrl(String? raw) {
+    if (raw == null || raw.isEmpty) return false;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
+    final h = uri.host.toLowerCase();
+    return h != 'localhost' && !h.endsWith('.local');
+  }
+
   Widget _buildResultCard(AppL10n l10n, TorrentResult item) {
     final isBlocked = item.preScanStatus == SafetyStatus.blocked;
     final is4k = item.quality.toLowerCase().contains('4k') || item.quality.contains('2160p');
     final formattedDate = ReleaseParser.formatPublishedDate(item.publishedAt);
-    final thumbUrl = item.thumbnailUrl ?? _resolvedThumbnails[item.id];
+    final rawThumb = item.thumbnailUrl ?? _resolvedThumbnails[item.id];
+    final thumbUrl = _isSafeImageUrl(rawThumb) ? rawThumb : null;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -1381,7 +1391,7 @@ class _SearchScreenState extends State<SearchScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (thumbUrl != null && thumbUrl.isNotEmpty) ...[
+            if (thumbUrl != null) ...[
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: () => _openThumbnailPreview(l10n, item.title, thumbUrl),
@@ -1391,6 +1401,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     thumbUrl,
                     width: 58,
                     height: 86,
+                    cacheWidth: 180,
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                   ),

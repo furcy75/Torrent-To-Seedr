@@ -296,19 +296,25 @@ class SeedrService {
   /// the torrent into its queue / Wishlist (HTTP 413 / 513 / `queue_full`).
   static const String queuedSentinel = '__SEEDR_QUEUED__';
 
+  static final RegExp _safeSeedrId = RegExp(r'^[0-9A-Za-z_-]{1,64}$');
+
+  static String _validateId(String id, String field) {
+    final clean = id.trim();
+    if (!_safeSeedrId.hasMatch(clean)) {
+      throw SeedrApiException('Invalid Seedr $field');
+    }
+    return clean;
+  }
+
   static bool _isQueuedResponse(int statusCode, Map<String, dynamic> data) {
     if (statusCode == 413 || statusCode == 513) return true;
     final code = data['code']?.toString().trim() ?? '';
     if (code == '413' || code == '513') return true;
-    final resultStr = data['result']?.toString().toLowerCase() ?? '';
-    final errStr = data['error']?.toString().toLowerCase() ?? '';
+    final resultStr = data['result']?.toString().trim().toLowerCase() ?? '';
+    final errStr = data['error']?.toString().trim().toLowerCase() ?? '';
     return resultStr.contains('added_to_wishlist') ||
-        resultStr.contains('queue_full') ||
-        resultStr.contains('413') ||
-        resultStr.contains('513') ||
-        errStr.contains('413') ||
-        errStr.contains('513') ||
-        errStr.contains('queue_full');
+        resultStr == 'queue_full' ||
+        errStr == 'queue_full';
   }
 
   Future<String> addMagnet(
@@ -317,6 +323,7 @@ class SeedrService {
     String folderId = '0',
   }) async {
     final target = _requireAccount(account);
+    final safeFolder = _validateId(folderId, 'folder_id');
     return _withAutoRefresh(target, (token, _) async {
       final uri = buildResourceUri(accessToken: token, func: 'add_torrent');
       final resp = await http
@@ -325,11 +332,11 @@ class SeedrService {
             headers: _headers,
             body: {
               'torrent_magnet': magnetLink.trim(),
-              'folder_id': folderId,
+              'folder_id': safeFolder,
             },
           )
           .timeout(_timeout);
-      final data = _checkAuthAndParse(resp);
+      final data = _checkAuthAndParse(resp, allowQueued: true);
       if (_isQueuedResponse(resp.statusCode, data)) {
         return queuedSentinel;
       }
@@ -350,11 +357,12 @@ class SeedrService {
     String folderId = '0',
   }) async {
     final target = _requireAccount(account);
+    final safeFolder = _validateId(folderId, 'folder_id');
     return _withAutoRefresh(target, (token, _) async {
       final uri = buildResourceUri(accessToken: token, func: 'add_torrent');
       final req = http.MultipartRequest('POST', uri)
         ..headers.addAll(_headers)
-        ..fields['folder_id'] = folderId
+        ..fields['folder_id'] = safeFolder
         ..files.add(
           http.MultipartFile.fromBytes(
             'torrent_file',
@@ -364,8 +372,8 @@ class SeedrService {
         );
 
       final streamed = await req.send().timeout(_timeout);
-      final resp = await http.Response.fromStream(streamed);
-      final data = _checkAuthAndParse(resp);
+      final resp = await http.Response.fromStream(streamed).timeout(_timeout);
+      final data = _checkAuthAndParse(resp, allowQueued: true);
       if (_isQueuedResponse(resp.statusCode, data)) {
         return queuedSentinel;
       }
@@ -389,14 +397,17 @@ class SeedrService {
   }) async {
     final clean = newName.trim();
     if (clean.isEmpty) return;
+    final safeFolderFileId = _validateId(folderFileId, 'folder_file_id');
+    final safeFileId = (fileId != null && fileId.trim().isNotEmpty)
+        ? _validateId(fileId, 'file_id')
+        : safeFolderFileId;
     final target = _requireAccount(account);
     await _withAutoRefresh(target, (token, _) async {
-      final rawFileId = (fileId != null && fileId.isNotEmpty) ? fileId : folderFileId;
       final attempts = <(String func, Map<String, String> body)>[
-        ('rename', {'folder_file_id': folderFileId, 'rename_to': clean}),
-        if (rawFileId != folderFileId)
-          ('rename', {'file_id': rawFileId, 'rename_to': clean}),
-        ('rename_file', {'folder_file_id': folderFileId, 'file_id': rawFileId, 'rename_to': clean}),
+        ('rename', {'folder_file_id': safeFolderFileId, 'rename_to': clean}),
+        if (safeFileId != safeFolderFileId)
+          ('rename', {'file_id': safeFileId, 'rename_to': clean}),
+        ('rename_file', {'folder_file_id': safeFolderFileId, 'file_id': safeFileId, 'rename_to': clean}),
       ];
 
       String lastErr = 'Rename failed';
@@ -419,7 +430,7 @@ class SeedrService {
       }
 
       // Final fallback: Seedr REST v2 file rename endpoint
-      final restUri = Uri.https('www.seedr.cc', '/rest/file/${Uri.encodeComponent(rawFileId)}/rename');
+      final restUri = Uri.https('www.seedr.cc', '/rest/file/$safeFileId/rename');
       final restResp = await http
           .post(
             restUri,
@@ -449,6 +460,7 @@ class SeedrService {
   }) async {
     final clean = newName.trim();
     if (clean.isEmpty) return;
+    final safeFolder = _validateId(folderId, 'folder_id');
     final target = _requireAccount(account);
     await _withAutoRefresh(target, (token, _) async {
       final uri = buildResourceUri(accessToken: token, func: 'rename');
@@ -457,7 +469,7 @@ class SeedrService {
             uri,
             headers: _headers,
             body: {
-              'folder_id': folderId,
+              'folder_id': safeFolder,
               'rename_to': clean,
             },
           )
@@ -500,6 +512,8 @@ class SeedrService {
     SeedrSession? account,
     String folderId = '0',
   }) async {
+    final safeWishlistId = _validateId(wishlistId, 'wishlist_id');
+    final safeFolder = _validateId(folderId, 'folder_id');
     final target = _requireAccount(account);
     return _withAutoRefresh(target, (token, _) async {
       final uri = buildResourceUri(accessToken: token, func: 'add_torrent');
@@ -508,8 +522,8 @@ class SeedrService {
             uri,
             headers: _headers,
             body: {
-              'wishlist_id': wishlistId,
-              'folder_id': folderId,
+              'wishlist_id': safeWishlistId,
+              'folder_id': safeFolder,
             },
           )
           .timeout(_timeout);
@@ -528,6 +542,7 @@ class SeedrService {
     String wishlistId, {
     SeedrSession? account,
   }) async {
+    final safeWishlistId = _validateId(wishlistId, 'wishlist_id');
     final target = _requireAccount(account);
     await _withAutoRefresh(target, (token, _) async {
       final uri = buildResourceUri(accessToken: token, func: 'remove_wishlist');
@@ -535,7 +550,7 @@ class SeedrService {
           .post(
             uri,
             headers: _headers,
-            body: {'id': wishlistId},
+            body: {'id': safeWishlistId},
           )
           .timeout(_timeout);
       final data = _checkAuthAndParse(resp);
@@ -545,7 +560,7 @@ class SeedrService {
       // Fallback to generic delete endpoint if remove_wishlist did not succeed
       final delUri = buildResourceUri(accessToken: token, func: 'delete');
       final deleteArr = jsonEncode([
-        {'type': 'wishlist', 'id': int.tryParse(wishlistId) ?? wishlistId},
+        {'type': 'wishlist', 'id': int.tryParse(safeWishlistId) ?? safeWishlistId},
       ]);
       final delResp = await http
           .post(
@@ -562,6 +577,7 @@ class SeedrService {
     String folderFileId, {
     SeedrSession? account,
   }) async {
+    final safeFileId = _validateId(folderFileId, 'folder_file_id');
     final target = _requireAccount(account);
     return _withAutoRefresh(target, (token, _) async {
       final uri = buildResourceUri(accessToken: token, func: 'fetch_file');
@@ -569,7 +585,7 @@ class SeedrService {
           .post(
             uri,
             headers: _headers,
-            body: {'folder_file_id': folderFileId},
+            body: {'folder_file_id': safeFileId},
           )
           .timeout(_timeout);
       final data = _checkAuthAndParse(resp);
@@ -585,11 +601,12 @@ class SeedrService {
     String folderId, {
     SeedrSession? account,
   }) async {
+    final safeFolder = _validateId(folderId, 'folder_id');
     final target = _requireAccount(account);
     return _withAutoRefresh(target, (token, _) async {
       final uri = buildResourceUri(accessToken: token, func: 'create_empty_archive');
       final archiveArr = jsonEncode([
-        {'type': 'folder', 'id': int.tryParse(folderId) ?? folderId},
+        {'type': 'folder', 'id': int.tryParse(safeFolder) ?? safeFolder},
       ]);
       final resp = await http
           .post(
@@ -612,11 +629,13 @@ class SeedrService {
     required String id,
     SeedrSession? account,
   }) async {
+    final safeType = _validateId(type, 'type');
+    final safeId = _validateId(id, 'id');
     final target = _requireAccount(account);
     await _withAutoRefresh(target, (token, _) async {
       final uri = buildResourceUri(accessToken: token, func: 'delete');
       final deleteArr = jsonEncode([
-        {'type': type, 'id': int.tryParse(id) ?? id},
+        {'type': safeType, 'id': int.tryParse(safeId) ?? safeId},
       ]);
       final resp = await http
           .post(
@@ -669,7 +688,10 @@ class SeedrService {
     }
   }
 
-  Map<String, dynamic> _checkAuthAndParse(http.Response resp) {
+  Map<String, dynamic> _checkAuthAndParse(
+    http.Response resp, {
+    bool allowQueued = false,
+  }) {
     final data = _safeJsonMap(resp.body);
     final err = data['error']?.toString().toLowerCase() ?? '';
     if (resp.statusCode == 401 ||
@@ -681,7 +703,7 @@ class SeedrService {
         authExpired: true,
       );
     }
-    if (resp.statusCode == 413 || resp.statusCode == 513) {
+    if (allowQueued && (resp.statusCode == 413 || resp.statusCode == 513)) {
       return data.isNotEmpty
           ? data
           : {'code': resp.statusCode, 'result': 'queue_full'};

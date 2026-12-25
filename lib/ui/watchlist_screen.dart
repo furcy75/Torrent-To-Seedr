@@ -148,12 +148,15 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
   }
 
   Widget _buildPoster(WatchlistItem item) {
-    if (item.posterUrl != null && item.posterUrl!.isNotEmpty) {
+    final url = item.posterUrl;
+    final uri = url != null ? Uri.tryParse(url) : null;
+    if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.network(
-          item.posterUrl!,
+          url!,
           width: 54,
+          cacheWidth: 160,
           height: 80,
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => _posterFallback(item.mediaType),

@@ -39,6 +39,14 @@ class _UpdateDialogState extends State<UpdateDialog> {
   double _progress = 0;
   String? _error;
 
+  @override
+  void dispose() {
+    if (widget.updateService == null) {
+      _service.close();
+    }
+    super.dispose();
+  }
+
   Future<void> _startUpdate() async {
     if (_busy) return;
     setState(() {

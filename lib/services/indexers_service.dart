@@ -1079,8 +1079,9 @@ class IndexersService {
           languageMatch: ReleaseParser.matchesAnyLanguage(langs, languages),
           indexer: 'Internet Archive',
           sourceId: id,
-          torrentUrl: 'https://archive.org/download/$id/${id}_archive.torrent',
-          thumbnailUrl: 'https://archive.org/services/img/$id',
+          torrentUrl:
+              'https://archive.org/download/${Uri.encodeComponent(id)}/${Uri.encodeComponent(id)}_archive.torrent',
+          thumbnailUrl: 'https://archive.org/services/img/${Uri.encodeComponent(id)}',
           preScanStatus: preStatus,
           preScanWarnings: preWarn,
           publishedAt: (publicDate != null && publicDate.isNotEmpty) ? publicDate : docYear,

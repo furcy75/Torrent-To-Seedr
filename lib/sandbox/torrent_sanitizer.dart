@@ -165,6 +165,25 @@ class TorrentSanitizer {
     final rootNameErr = _validateSegments([torrentName]);
     if (rootNameErr != null) {
       blockedReasons.add('Nom racine dangereux : $rootNameErr');
+    } else {
+      final rootExt = _extractExtension(torrentName);
+      if (blockedExtensions.contains(rootExt)) {
+        blockedReasons.add(
+          'Extension dangereuse interdite sur le nom racine ($rootExt) : ${_displayText(torrentName)}',
+        );
+      } else if (blockArchives && archiveExtensions.contains(rootExt)) {
+        blockedReasons.add(
+          'Archive interdite sur le nom racine ($rootExt) : ${_displayText(torrentName)}',
+        );
+      }
+    }
+
+    // Reject ambiguous .torrent files declaring BOTH multi-file ("files") and
+    // single-file ("length") structures (client parser differential bypass).
+    if (info.containsKey('files') && info.containsKey('length')) {
+      blockedReasons.add(
+        'Structure info ambiguë : "files" et "length" présents simultanément (bloqué)',
+      );
     }
 
     final rawFiles = <(List<String>, int)>[];
@@ -211,6 +230,10 @@ class TorrentSanitizer {
     var videoCount = 0;
 
     for (final (segments, sizeBytes) in rawFiles) {
+      if (sizeBytes > maxSingleFileBytes - totalSize) {
+        blockedReasons.add('Taille totale déclarée incohérente (dépassement de capacité)');
+        break;
+      }
       totalSize += sizeBytes;
       final rawRelPath = segments.join('/');
       // Never display raw bidi/control characters coming from the torrent.

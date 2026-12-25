@@ -50,5 +50,9 @@ void main() {
     // Non-ASCII byte inside integer must throw BencodeException (not FormatException)
     final badInt = Uint8List.fromList([0x69, 0x31, 0xFF, 0x65]);
     expect(() => Bencode.decode(badInt), throwsA(isA<BencodeException>()));
+
+    // Int64 max byte length must throw BencodeException (not RangeError overflow)
+    final hugeLen = Uint8List.fromList(ascii.encode('9223372036854775807:a'));
+    expect(() => Bencode.decode(hugeLen), throwsA(isA<BencodeException>()));
   });
 }

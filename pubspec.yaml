@@ -1,7 +1,7 @@
 name: safetorrent
 description: "Torrent To Seedr — Standalone full-catalog torrent search engine (Android, Windows, Linux) with 11 built-in sources, keyword RSS feeds, anti-malware sandbox, multi-account Seedr.cc integration, and 6-language UI."
 publish_to: 'none'
-version: 2.10.1+28
+version: 2.10.2+29
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

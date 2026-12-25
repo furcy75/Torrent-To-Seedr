@@ -63,7 +63,11 @@ class LocalStorageService {
       } catch (_) {
         // Back up corrupted file before falling back to defaults so data isn't silently lost.
         try {
-          await file.copy('${file.path}.bak');
+          final bakPath = '${file.path}.bak';
+          await file.copy(bakPath);
+          if (Platform.isLinux || Platform.isMacOS) {
+            await Process.run('chmod', ['600', bakPath]);
+          }
         } catch (_) {}
         return;
       }
@@ -141,13 +145,16 @@ class LocalStorageService {
       'activeSeedrAccountId': activeSeedrAccountId,
     };
     final tmp = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
-    await tmp.writeAsString(jsonEncode(payload), flush: true);
-    await tmp.rename(file.path);
     if (Platform.isLinux || Platform.isMacOS) {
+      // Create empty file and lock down permissions BEFORE writing OAuth tokens
+      // to eliminate any world-readable TOCTOU window.
+      await tmp.create();
       try {
-        await Process.run('chmod', ['600', file.path]);
+        await Process.run('chmod', ['600', tmp.path]);
       } catch (_) {}
     }
+    await tmp.writeAsString(jsonEncode(payload), flush: true);
+    await tmp.rename(file.path);
   }
 
   Future<void> updateSettings(AppSettings updated) async {
